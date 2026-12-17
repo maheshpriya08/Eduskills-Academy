@@ -185,13 +185,13 @@ window.showMonthReceipt=(studentId,month)=>{
  if(!records.length){
   $('feePreviewContent').innerHTML='<div class="notice">No payment has been recorded for this student in '+esc(month)+'.<br>Monthly fee: <b>'+money(expected)+'</b> · Balance: <b>'+money(balance)+'</b></div>';
  }else{
-  $('feePreviewContent').innerHTML='<div class="profile-fields" style="margin:0 0 16px"><div class="profile-field"><span>Monthly fee</span><b>'+money(expected)+'</b></div><div class="profile-field"><span>Total paid</span><b>'+money(paid)+'</b></div><div class="profile-field"><span>Balance</span><b>'+money(balance)+'</b></div></div><h3>Payment transactions</h3>'+records.map(p=>'<div class="fee-payment-item"><div><b>'+money(p.amount)+' · '+esc(p.payment_method||'Cash')+'</b><span class="small muted">Receipt '+esc(p.receipt_no||p.id)+' · '+esc(p.payment_date)+'</span></div><button class="primary" onclick="previewFeeReceipt(\\''+p.id+'\\')">Preview receipt</button></div>').join('');
+  $('feePreviewContent').innerHTML='<div class="profile-fields" style="margin:0 0 16px"><div class="profile-field"><span>Monthly fee</span><b>'+money(expected)+'</b></div><div class="profile-field"><span>Total paid</span><b>'+money(paid)+'</b></div><div class="profile-field"><span>Balance</span><b>'+money(balance)+'</b></div></div><h3>Payment transactions</h3>'+records.map(p=>'<div class="fee-payment-item"><div><b>'+money(p.amount)+' · '+esc(p.payment_method||'Cash')+'</b><span class="small muted">Receipt '+esc(p.receipt_no||p.id)+' · '+esc(p.payment_date)+'</span></div><button class="primary" onclick="previewFeeReceipt(&quot;'+p.id+'&quot;)">Preview receipt</button></div>').join('');
  }
  $('feePreviewModal').classList.remove('hidden');
 };
 window.previewFeeReceipt=id=>{
  const p=payments.find(x=>x.id===id);if(!p)return;
- $('feePreviewContent').innerHTML='<button class="soft" style="margin-bottom:12px" onclick="showMonthReceipt(\\''+p.student_id+'\\',\\''+p.fee_month+'\\')">← Back to month details</button>'+receiptHTML(p);
+ $('feePreviewContent').innerHTML='<button class="soft" style="margin-bottom:12px" onclick="showMonthReceipt(&quot;'+p.student_id+'&quot;,&quot;'+p.fee_month+'&quot;)">← Back to month details</button>'+receiptHTML(p);
 };
 function renderLedger(){
  let m=$('ledgerMonth').value||ym(),status=$('ledgerStatus').value,program=$('ledgerProgram').value;
@@ -204,7 +204,7 @@ function renderLedger(){
  $('ledgerPendingTotal').textContent=money(all.reduce((a,x)=>a+x.balance,0));
  $('ledgerPaidTotal').textContent=money(all.reduce((a,x)=>a+x.paid,0));
  $('ledgerRows').innerHTML=rows.map(({s,expected,paid,balance,state})=>
-  '<tr><td>'+esc(s.admission_no)+'</td><td><button class="student-link" onclick="viewStudent(\\''+s.id+'\\')">'+esc(s.full_name)+'</button></td><td>'+esc(s.program_type||'Tuition')+'</td><td>'+money(expected)+'</td><td><button class="student-link" onclick="showMonthReceipt(\\''+s.id+'\\',\\''+m+'\\')">'+money(paid)+'</button></td><td>'+money(balance)+'</td><td><button class="pill '+(state==='Paid'?'paid':'due')+'" onclick="showMonthReceipt(\\''+s.id+'\\',\\''+m+'\\')">'+state+'</button></td></tr>'
+  '<tr><td>'+esc(s.admission_no)+'</td><td><button class="student-link" onclick="viewStudent(&quot;'+s.id+'&quot;)">'+esc(s.full_name)+'</button></td><td>'+esc(s.program_type||'Tuition')+'</td><td>'+money(expected)+'</td><td><button class="student-link" onclick="showMonthReceipt(&quot;'+s.id+'&quot;,&quot;'+m+'&quot;)">'+money(paid)+'</button></td><td>'+money(balance)+'</td><td><button class="pill '+(state==='Paid'?'paid':'due')+'" onclick="showMonthReceipt(&quot;'+s.id+'&quot;,&quot;'+m+'&quot;)">'+state+'</button></td></tr>'
  ).join('');
  if(!rows.length)$('ledgerRows').innerHTML='<tr><td colspan="7" class="muted">No students match this fee status for '+esc(m)+'.</td></tr>';
 }
