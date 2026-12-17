@@ -70,6 +70,11 @@ tr:hover td{background:#fafcfb}
 .toast{background:#123b3a;border-left:4px solid #c6a15b}
 .notice{background:#fbf6e9;border-color:#eadbb8;color:#725b2c}
 @media(max-width:800px){header{padding:0 14px}}
+.fee-modal-backdrop{position:fixed;inset:0;background:rgba(13,30,28,.58);z-index:50;display:flex;align-items:center;justify-content:center;padding:18px}
+.fee-modal{background:#fff;border-radius:18px;width:min(760px,100%);max-height:88vh;overflow:auto;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.24)}
+.fee-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:-22px;background:#fff;padding:4px 0 14px;z-index:2;border-bottom:1px solid var(--line);margin-bottom:14px}
+.fee-payment-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px;border:1px solid var(--line);border-radius:12px;margin:9px 0}
+@media(max-width:520px){.fee-modal{padding:15px}.fee-payment-item{align-items:flex-start;flex-direction:column}}
 </style>
 </head>
 <body>
@@ -107,7 +112,7 @@ tr:hover td{background:#fafcfb}
 <h2>Payment Management</h2><div class="three"><div><label>Programme</label><select id="paymentProgram"><option value="All">All programmes</option><option>Tuition</option><option>Spoken English</option></select></div><div><label>Fee month</label><input type="month" id="paymentMonth"></div><div><label>Search student / receipt</label><input id="paymentSearch" placeholder="Name or receipt number"></div></div>
 <div class="row" style="margin:14px 0"><div class="stat"><span>Filtered transactions</span><strong id="paymentCount">0</strong></div><div class="stat"><span>Filtered collection</span><strong id="paymentTotal">₹0</strong></div></div>
 <div class="tablewrap"><table><thead><tr><th>Receipt</th><th>Date</th><th>Student</th><th>Programme</th><th>Fee month</th><th>Method / reference</th><th>Amount</th><th>Receipt</th></tr></thead><tbody id="paymentRows"></tbody></table></div>
-<h2 style="margin-top:24px">Separate paid and pending fee lists</h2><div class="three"><div><label>Fee month</label><input type="month" id="ledgerMonth"></div><div><label>Show fee status</label><select id="ledgerStatus"><option value="Pending">Pending fees</option><option value="Paid">Paid fees</option><option value="All">All students</option></select></div><div><label>Programme</label><select id="ledgerProgram"><option value="All">All programmes</option><option>Tuition</option><option>Spoken English</option></select></div></div>
+<h2 style="margin-top:24px">Monthly fee records</h2><p class="small muted">Choose a month to view every active student, their fee, payments and remaining balance. Select the paid amount or status to preview the receipt.</p><div class="three"><div><label>Fee month</label><input type="month" id="ledgerMonth"></div><div><label>Show fee status</label><select id="ledgerStatus"><option value="Pending">Pending fees</option><option value="Paid">Paid fees</option><option value="All">All students</option></select></div><div><label>Programme</label><select id="ledgerProgram"><option value="All">All programmes</option><option>Tuition</option><option>Spoken English</option></select></div></div>
 <div class="row" style="margin:10px 0"><div class="stat"><span>Students in this list</span><strong id="ledgerCount">0</strong></div><div class="stat"><span>Total balance pending</span><strong id="ledgerPendingTotal">₹0</strong></div><div class="stat"><span>Total received for month</span><strong id="ledgerPaidTotal">₹0</strong></div></div><div class="tablewrap"><table><thead><tr><th>Registration no.</th><th>Student</th><th>Programme</th><th>Monthly fee</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody id="ledgerRows"></tbody></table></div>
 </section>
 <section id="tab-reports" class="panel hidden"><h2>Collection reports</h2><div class="three"><div><label>From month</label><input type="month" id="reportFrom"></div><div><label>To month</label><input type="month" id="reportTo"></div><div style="align-self:end"><button class="primary" id="makeReport">Generate report</button></div></div><div id="reportResult" class="notice">Choose a date range to generate a collection summary.</div>
@@ -115,7 +120,11 @@ tr:hover td{background:#fafcfb}
 <section id="tab-settings" class="panel hidden"><h2>Settings & backups</h2><div class="notice">This app uses your existing Supabase database. Do not delete or recreate the students or payments tables. Export records regularly and keep your Supabase credentials private.</div>
 <p><b>Registration number formats:</b> Tuition: EDA-YYYY-001 · Spoken English: ENG-YYYY-001</p><p class="small muted">One person enrolled in both programmes has two separate enrolment records and two registration numbers. WhatsApp opens a prefilled message; the admin must press Send. UPI payments must be verified in your payment app before recording.</p>
 <button class="soft" id="backupBtn">Download CSV backup</button></section>
-</section></main><div id="toast" class="toast hidden"></div>
+</section></main>
+<div id="feePreviewModal" class="fee-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="feePreviewTitle">
+ <div class="fee-modal"><div class="fee-modal-head"><div><h2 id="feePreviewTitle" style="margin:0">Payment preview</h2><span id="feePreviewSubtitle" class="small muted"></span></div><button class="soft" onclick="closeFeePreview()">Close</button></div><div id="feePreviewContent"></div></div>
+</div>
+<div id="toast" class="toast hidden"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
 let sb=null,students=[],payments=[],editingId=null,currentUser=null,collectionChart=null,feeStatusChart=null;
@@ -166,7 +175,39 @@ function receiptHTML(p){let s=p.students||students.find(x=>x.id===p.student_id)|
 function receiptMessage(p){let s=students.find(x=>x.id===p.student_id)||p.students||{};return `EduSkills Academy – Payment Receipt\nReceipt: ${p.receipt_no||p.id}\nStudent: ${s.full_name||''}\nRegistration: ${s.admission_no||''}\nProgramme: ${s.program_type||'Tuition'}\nFee month: ${p.fee_month}\nAmount received: ${money(p.amount)}\nPayment method: ${p.payment_method}\nThank you.`}
 function openWhatsApp(message,phone){let digits=String(phone||'').replace(/\D/g,'');if(!digits){toast('No valid parent mobile number is saved');return}window.open('https://wa.me/'+digits+'?text='+encodeURIComponent(message),'_blank')}
 window.shareReceiptText=id=>{let p=payments.find(x=>x.id===id);if(!p)return;let s=students.find(x=>x.id===p.student_id)||{};openWhatsApp(receiptMessage(p),s.parent_phone)};
-function renderLedger(){let m=$('ledgerMonth').value||ym(),status=$('ledgerStatus').value,program=$('ledgerProgram').value;let all=students.filter(s=>s.status==='Active'&&(program==='All'||(s.program_type||'Tuition')===program)).map(s=>{let expected=expectedFeeForMonth(s,m),paid=paidForStudentMonth(s.id,m),balance=Math.max(0,expected-paid);return {s,expected,paid,balance,state:balance>0?'Pending':'Paid'}}).filter(x=>x.expected>0);let rows=all.filter(x=>status==='All'||x.state===status);$('ledgerCount').textContent=rows.length;$('ledgerPendingTotal').textContent=money(all.reduce((a,x)=>a+x.balance,0));$('ledgerPaidTotal').textContent=money(all.reduce((a,x)=>a+x.paid,0));$('ledgerRows').innerHTML=rows.map(({s,expected,paid,balance,state})=>'<tr><td>'+esc(s.admission_no)+'</td><td><button class="student-link" onclick="viewStudent(\''+s.id+'\')">'+esc(s.full_name)+'</button></td><td>'+esc(s.program_type||'Tuition')+'</td><td>'+money(expected)+'</td><td>'+money(paid)+'</td><td>'+money(balance)+'</td><td><span class="pill '+(state==='Paid'?'paid':'due')+'">'+state+'</span></td></tr>').join('');if(!rows.length)$('ledgerRows').innerHTML='<tr><td colspan="7" class="muted">No students match this fee status.</td></tr>'}
+window.closeFeePreview=()=>{$('feePreviewModal').classList.add('hidden');$('feePreviewContent').innerHTML=''};
+window.showMonthReceipt=(studentId,month)=>{
+ const s=students.find(x=>x.id===studentId);if(!s)return;
+ const records=payments.filter(p=>p.student_id===studentId&&p.fee_month===month).sort((a,b)=>String(b.payment_date).localeCompare(String(a.payment_date)));
+ const expected=expectedFeeForMonth(s,month),paid=paidForStudentMonth(studentId,month),balance=Math.max(0,expected-paid);
+ $('feePreviewTitle').textContent='Fee payment preview';
+ $('feePreviewSubtitle').textContent=s.full_name+' · '+(s.admission_no||'')+' · '+month;
+ if(!records.length){
+  $('feePreviewContent').innerHTML='<div class="notice">No payment has been recorded for this student in '+esc(month)+'.<br>Monthly fee: <b>'+money(expected)+'</b> · Balance: <b>'+money(balance)+'</b></div>';
+ }else{
+  $('feePreviewContent').innerHTML='<div class="profile-fields" style="margin:0 0 16px"><div class="profile-field"><span>Monthly fee</span><b>'+money(expected)+'</b></div><div class="profile-field"><span>Total paid</span><b>'+money(paid)+'</b></div><div class="profile-field"><span>Balance</span><b>'+money(balance)+'</b></div></div><h3>Payment transactions</h3>'+records.map(p=>'<div class="fee-payment-item"><div><b>'+money(p.amount)+' · '+esc(p.payment_method||'Cash')+'</b><span class="small muted">Receipt '+esc(p.receipt_no||p.id)+' · '+esc(p.payment_date)+'</span></div><button class="primary" onclick="previewFeeReceipt(\\''+p.id+'\\')">Preview receipt</button></div>').join('');
+ }
+ $('feePreviewModal').classList.remove('hidden');
+};
+window.previewFeeReceipt=id=>{
+ const p=payments.find(x=>x.id===id);if(!p)return;
+ $('feePreviewContent').innerHTML='<button class="soft" style="margin-bottom:12px" onclick="showMonthReceipt(\\''+p.student_id+'\\',\\''+p.fee_month+'\\')">← Back to month details</button>'+receiptHTML(p);
+};
+function renderLedger(){
+ let m=$('ledgerMonth').value||ym(),status=$('ledgerStatus').value,program=$('ledgerProgram').value;
+ let all=students.filter(s=>s.status==='Active'&&(program==='All'||(s.program_type||'Tuition')===program)).map(s=>{
+  let expected=expectedFeeForMonth(s,m),paid=paidForStudentMonth(s.id,m),balance=Math.max(0,expected-paid);
+  return {s,expected,paid,balance,state:balance>0?'Pending':'Paid'};
+ }).filter(x=>x.expected>0);
+ let rows=all.filter(x=>status==='All'||x.state===status);
+ $('ledgerCount').textContent=rows.length;
+ $('ledgerPendingTotal').textContent=money(all.reduce((a,x)=>a+x.balance,0));
+ $('ledgerPaidTotal').textContent=money(all.reduce((a,x)=>a+x.paid,0));
+ $('ledgerRows').innerHTML=rows.map(({s,expected,paid,balance,state})=>
+  '<tr><td>'+esc(s.admission_no)+'</td><td><button class="student-link" onclick="viewStudent(\\''+s.id+'\\')">'+esc(s.full_name)+'</button></td><td>'+esc(s.program_type||'Tuition')+'</td><td>'+money(expected)+'</td><td><button class="student-link" onclick="showMonthReceipt(\\''+s.id+'\\',\\''+m+'\\')">'+money(paid)+'</button></td><td>'+money(balance)+'</td><td><button class="pill '+(state==='Paid'?'paid':'due')+'" onclick="showMonthReceipt(\\''+s.id+'\\',\\''+m+'\\')">'+state+'</button></td></tr>'
+ ).join('');
+ if(!rows.length)$('ledgerRows').innerHTML='<tr><td colspan="7" class="muted">No students match this fee status for '+esc(m)+'.</td></tr>';
+}
 ['ledgerMonth','ledgerStatus','ledgerProgram'].forEach(id=>$(id).addEventListener('change',renderLedger));
 function setupDashboard(){let select=$('dashMonth'),months=[];for(let i=0;i<12;i++){let d=new Date(today.getFullYear(),today.getMonth()-i,1);months.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}select.innerHTML=months.map(m=>'<option value="'+m+'">'+m+'</option>').join('');select.value=ym();select.onchange=()=>{render();renderDashboard()}}
 function renderDashboard(){let m=$('dashMonth').value||ym(),active=students.filter(s=>s.status==='Active');let paid=0,pending=0;active.forEach(s=>{let expected=expectedFeeForMonth(s,m),got=paidForStudentMonth(s.id,m);paid+=Math.min(got,expected);pending+=Math.max(0,expected-got)});$('feeStatusCaption').textContent='Paid and pending amounts for '+m;let months=[],base=new Date(m+'-01T12:00:00');for(let i=5;i>=0;i--){let d=new Date(base.getFullYear(),base.getMonth()-i,1);months.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}let sums=months.map(x=>payments.filter(p=>p.fee_month===x).reduce((a,p)=>a+Number(p.amount),0));if(typeof Chart!=='undefined'){if(collectionChart)collectionChart.destroy();collectionChart=new Chart($('collectionChart'),{type:'bar',data:{labels:months,datasets:[{label:'Collected',data:sums,backgroundColor:['#d7e8e2','#b9d7ce','#91c1b4','#68a99a','#368d80','#0f766e'],borderRadius:8,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{callback:v=>'₹'+Number(v).toLocaleString('en-IN')}},x:{grid:{display:false}}}}});if(feeStatusChart)feeStatusChart.destroy();feeStatusChart=new Chart($('feeStatusChart'),{type:'doughnut',data:{labels:['Paid','Pending'],datasets:[{data:[paid,pending],backgroundColor:['#0f766e','#c6a15b'],borderWidth:0,hoverOffset:8}]},options:{responsive:true,maintainAspectRatio:false,cutout:'68%',plugins:{legend:{position:'bottom'}}}})}}
